@@ -320,3 +320,6 @@ config.json
 cache.json
 config.yaml
 .vscode
+
+# team workspace runtime data
+data/

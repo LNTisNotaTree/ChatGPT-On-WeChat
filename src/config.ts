@@ -17,6 +17,7 @@ else {
     openaiApiKey: process.env.OPENAI_API_KEY,
     openaiOrganizationID: process.env.OPENAI_ORGANIZATION_KEY,
     chatgptTriggerKeyword: process.env.CHATGPT_TRIGGER_KEYWORD,
+    workspaceDataPath: process.env.WORKSPACE_DATA_PATH,
   };
 }
 
@@ -31,4 +32,5 @@ export const Config: IConfig = {
   openaiApiKey: configFile.openaiApiKey,
   openaiOrganizationID: configFile.openaiOrganizationID || "",
   chatgptTriggerKeyword: configFile.chatgptTriggerKeyword || "",
+  workspaceDataPath: configFile.workspaceDataPath || "./data/workspaces.json",
 };
