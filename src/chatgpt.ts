@@ -2,6 +2,8 @@ import { Config } from "./config.js";
 import { Message } from "wechaty";
 import { ContactInterface, RoomInterface } from "wechaty/impls";
 import { Configuration, OpenAIApi } from "openai";
+import { IWorkspace } from "./interface.js";
+import { WorkspaceManager, workspaceTriggerKeyword } from "./workspace.js";
 
 // ChatGPT error response configuration
 const chatgptErrorMessage = "🤖️：AI机器人摆烂了，请稍后再试～";
@@ -44,10 +46,11 @@ export class ChatGPTBot {
   chatgptTriggerKeyword = Config.chatgptTriggerKeyword;
   OpenAIConfig: any; // OpenAI API key
   OpenAI: any; // OpenAI API instance
+  workspaceManager = new WorkspaceManager(); // team workspace manager
 
   // Chatgpt fine-tune for being a chatbot (guided by OpenAI official document)
-  applyContext(text: string): string {
-    return `You are an artificial intelligence bot from a company called "OpenAI". Your primary tasks are chatting with users and answering their questions.\nIf the user says: ${text}.\nYou will say: `;
+  applyContext(text: string, workspaceContext: string = ""): string {
+    return `You are an artificial intelligence bot from a company called "OpenAI". Your primary tasks are chatting with users and answering their questions.\n${workspaceContext}If the user says: ${text}.\nYou will say: `;
   }
 
   setBotName(botName: string) {
@@ -78,6 +81,9 @@ export class ChatGPTBot {
       );
       console.log(
         `🎯 Trigger keyword in group chat is: ${this.chatGroupTriggerKeyword}`
+      );
+      console.log(
+        `🏢 Team workspace command keyword is: ${workspaceTriggerKeyword}`
       );
       // Run an initial test to confirm API works fine
       await this.onChatGPT("Say Hello World");
@@ -148,9 +154,33 @@ export class ChatGPTBot {
     );
   }
 
+  // get the team workspace command from message, return empty string if not a command
+  // in private chat, the message starts with the workspace keyword
+  // in group chat, the message starts with "@Name <workspace keyword>"
+  workspaceCommand(text: string, isPrivateChat: boolean = false): string {
+    let command = text.trim();
+    if (!isPrivateChat) {
+      const textMention = `@${this.botName}`;
+      if (!command.startsWith(textMention)) {
+        return "";
+      }
+      // ignore the un-unified @ lagging character (same as triggerGPTMessage)
+      command = command.slice(textMention.length + 1).trim();
+    }
+    if (!command.startsWith(workspaceTriggerKeyword)) {
+      return "";
+    }
+    console.log(`🏢 Workspace command triggered: ${command}`);
+    return command;
+  }
+
   // send question to ChatGPT with OpenAI API and get answer
-  async onChatGPT(text: string): Promise<string> {
-    const inputMessage = this.applyContext(text);
+  async onChatGPT(text: string, workspace?: IWorkspace): Promise<string> {
+    // apply the shared context of the team workspace if the talker is in one
+    const workspaceContext = workspace
+      ? this.workspaceManager.buildContext(workspace)
+      : "";
+    const inputMessage = this.applyContext(text, workspaceContext);
     try {
       // config OpenAI API request body
       const response = await this.OpenAI.createCompletion({
@@ -190,17 +220,29 @@ export class ChatGPTBot {
   }
 
   // reply to private message
-  async onPrivateMessage(talker: ContactInterface, text: string) {
+  async onPrivateMessage(talker: ContactInterface, text: string, member: string) {
+    // find the team workspace which the talker belongs to
+    const workspace = this.workspaceManager.findWorkspaceOfMember(member);
     // get reply from ChatGPT
-    const chatgptReplyMessage = await this.onChatGPT(text);
+    const chatgptReplyMessage = await this.onChatGPT(text, workspace);
+    // record the exchange into the shared workspace memory
+    if (workspace && chatgptReplyMessage !== chatgptErrorMessage) {
+      this.workspaceManager.recordExchange(workspace, member, text, chatgptReplyMessage);
+    }
     // send the ChatGPT reply to chat
     await this.reply(talker, chatgptReplyMessage);
   }
 
   // reply to group message
-  async onGroupMessage(room: RoomInterface, text: string) {
+  async onGroupMessage(room: RoomInterface, text: string, member: string) {
+    // find the team workspace which the group chat belongs to
+    const workspace = this.workspaceManager.findWorkspaceOfMember(member);
     // get reply from ChatGPT
-    const chatgptReplyMessage = await this.onChatGPT(text);
+    const chatgptReplyMessage = await this.onChatGPT(text, workspace);
+    // record the exchange into the shared workspace memory
+    if (workspace && chatgptReplyMessage !== chatgptErrorMessage) {
+      this.workspaceManager.recordExchange(workspace, member, text, chatgptReplyMessage);
+    }
     // the whole reply consist of: original text and bot reply
     const wholeReplyMessage = `${text}\n----------\n${chatgptReplyMessage}`;
     await this.reply(room, wholeReplyMessage);
@@ -213,22 +255,32 @@ export class ChatGPTBot {
     const room = message.room();
     const messageType = message.type();
     const isPrivateChat = !room;
-    // do nothing if the message:
-    //    1. is irrelevant (e.g. voice, video, location...), or
-    //    2. doesn't trigger bot (e.g. wrong trigger-word)
-    if (
-      this.isNonsense(talker, messageType, rawText) ||
-      !this.triggerGPTMessage(rawText, isPrivateChat)
-    ) {
+    // do nothing if the message is irrelevant (e.g. voice, video, location...)
+    if (this.isNonsense(talker, messageType, rawText)) {
+      return;
+    }
+    // workspace member identity: contact name in private chat, room topic in group chat
+    const member = isPrivateChat ? talker.name() : await room.topic();
+    // handle team workspace command (e.g. "/workspace create <name>")
+    const command = this.workspaceCommand(rawText, isPrivateChat);
+    if (command) {
+      const commandReplyMessage = this.workspaceManager.handleCommand(
+        member,
+        command
+      );
+      return await this.reply(isPrivateChat ? talker : room, commandReplyMessage);
+    }
+    // do nothing if the message doesn't trigger bot (e.g. wrong trigger-word)
+    if (!this.triggerGPTMessage(rawText, isPrivateChat)) {
       return;
     }
     // clean the message for ChatGPT input
     const text = this.cleanMessage(rawText, isPrivateChat);
     // reply to private or group chat
     if (isPrivateChat) {
-      return await this.onPrivateMessage(talker, text);
+      return await this.onPrivateMessage(talker, text, member);
     } else {
-      return await this.onGroupMessage(room, text);
+      return await this.onGroupMessage(room, text, member);
     }
   }
 

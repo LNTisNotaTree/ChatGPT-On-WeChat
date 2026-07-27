@@ -27,6 +27,7 @@ This project is implemented based on [this amazing project](https://github.com/f
   - [2.2 Config `OpenAI` Models](#22-config-openai-models)
   - [2.3 Config Model Features](#23-config-model-features)
   - [2.4 Add Customized Task Handler](#24-add-customized-task-handler)
+  - [2.5 Team Workspace](#25-team-workspace)
 - [3. How to Contribute to this Project?](#3-how-to-contribute-to-this-project)
 
 ## 1. How to Deploy this Bot?
@@ -52,6 +53,7 @@ You can copy the template `config.yaml.example` into a new file `config.yaml`, a
 openaiApiKey: "<your_openai_api_key>"
 openaiOrganizationID: "<your_organization_id>"
 chatgptTriggerKeyword: "<your_keyword>"
+workspaceDataPath: "<your_workspace_data_path>" # optional, default: "./data/workspaces.json"
 ```
 
 Or you can export the environment variables listed in `.env.sample` to your system, which is a more encouraged method to keep your `OpenAI API Key` safe:
@@ -60,6 +62,7 @@ Or you can export the environment variables listed in `.env.sample` to your syst
 export OPENAI_API_KEY="sk-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 export OPENAI_ORGANIZATION_KEY="org-XXXXXXXXXXXXXXX"
 export CHATGPT_TRIGGER_KEYWORD="机器人你好："
+export WORKSPACE_DATA_PATH="./data/workspaces.json" # optional
 ```
 
 **Please note:**
@@ -219,6 +222,32 @@ if (message.text().startsWith("Hello")) {
   return;
 }
 ```
+
+---
+
+### 2.5 Team Workspace
+
+Team workspace turns the chatbot into a **shared AI assistant for your team**: everyone in the same workspace shares the AI conversation memory and pinned notes, so teammates can build on each other's questions.
+
+Send `/workspace help` to the bot to see all commands:
+
+| Command | Description |
+| --- | --- |
+| `/workspace create <name>` | create a team workspace and join it |
+| `/workspace join <name>` | join an existing team workspace |
+| `/workspace leave` | leave your current team workspace |
+| `/workspace list` | list all team workspaces |
+| `/workspace info` | show members, notes and shared memory of your workspace |
+| `/workspace note <text>` | pin a note that the AI remembers for the whole team |
+| `/workspace clear` | clear the shared team memory and notes |
+
+**Please note:**
+
+- In **private chat**, just send the command (e.g. `/workspace join dev-team`), no trigger keyword needed
+- In **group chat**, @ the bot before the command (e.g. `@Name /workspace join dev-team`), which binds the **whole group chat** to the workspace
+- Once you are in a workspace, every auto-reply is recorded into the **shared team memory**, and the AI answers with the recent team conversation and pinned notes as context
+- Workspaces are persisted in a local JSON file (default `./data/workspaces.json`, configurable via `workspaceDataPath` or `WORKSPACE_DATA_PATH`), so they survive bot restarts
+- On stateless cloud deployment (e.g. `Railway`), the data file may be lost on re-deploy — mount a volume or accept that workspaces reset
 
 ## 3. How to Contribute to this Project?
 
