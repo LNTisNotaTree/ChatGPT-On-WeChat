@@ -1,3 +1,5 @@
 openaiApiKey: "sk-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 openaiOrganizationID: "org-XXXXXXXXXXXXXXX"
 chatgptTriggerKeyword: "Hi bot:"
+teamWorkplaceRooms:
+  - "Team Workplace Room Name"

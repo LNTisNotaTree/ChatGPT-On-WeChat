@@ -27,6 +27,7 @@ This project is implemented based on [this amazing project](https://github.com/f
   - [2.2 Config `OpenAI` Models](#22-config-openai-models)
   - [2.3 Config Model Features](#23-config-model-features)
   - [2.4 Add Customized Task Handler](#24-add-customized-task-handler)
+  - [2.5 Config Team Workplace Rooms](#25-config-team-workplace-rooms)
 - [3. How to Contribute to this Project?](#3-how-to-contribute-to-this-project)
 
 ## 1. How to Deploy this Bot?
@@ -52,6 +53,8 @@ You can copy the template `config.yaml.example` into a new file `config.yaml`, a
 openaiApiKey: "<your_openai_api_key>"
 openaiOrganizationID: "<your_organization_id>"
 chatgptTriggerKeyword: "<your_keyword>"
+teamWorkplaceRooms:
+  - "<your_team_group_chat_name>"
 ```
 
 Or you can export the environment variables listed in `.env.sample` to your system, which is a more encouraged method to keep your `OpenAI API Key` safe:
@@ -60,6 +63,7 @@ Or you can export the environment variables listed in `.env.sample` to your syst
 export OPENAI_API_KEY="sk-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 export OPENAI_ORGANIZATION_KEY="org-XXXXXXXXXXXXXXX"
 export CHATGPT_TRIGGER_KEYWORD="机器人你好："
+export TEAM_WORKPLACE_ROOMS="团队工作群1,团队工作群2"
 ```
 
 **Please note:**
@@ -70,6 +74,9 @@ export CHATGPT_TRIGGER_KEYWORD="机器人你好："
 - `chatgptTriggerKeyword` can be **empty string**, which means:
   - In private chat, **every messages** will trigger auto-reply
   - In group chat, only **"@ the bot"** will trigger auto-reply
+- `teamWorkplaceRooms` is **optional**, which turns the listed group chats into your **team workplace** (for details, please refer to [2.5 Config Team Workplace Rooms](#25-config-team-workplace-rooms)):
+  - In team workplace rooms, the message **starts with** `<keyword>` will trigger auto-reply, **no need to "@ the bot"** (and "@ the bot" still works)
+  - When using environment variables, separate multiple group chat names with **comma** (e.g. `TEAM_WORKPLACE_ROOMS="Team A,Team B"`)
 
 ---
 
@@ -219,6 +226,36 @@ if (message.text().startsWith("Hello")) {
   return;
 }
 ```
+
+---
+
+### 2.5 Config Team Workplace Rooms
+
+You can turn some group chats into your **team workplace**, so your whole team can chat with the bot easily in shared group chats.
+
+Configure the group chat names in `config.yaml`:
+
+```yaml
+teamWorkplaceRooms:
+  - "Team A"
+  - "Team B"
+```
+
+Or export the environment variable with group chat names separated by comma:
+
+```bash
+export TEAM_WORKPLACE_ROOMS="Team A,Team B"
+```
+
+In team workplace rooms, everyone can trigger auto-reply **without "@ the bot"**:
+
+- The message **starts with** `<keyword>` will trigger auto-reply (`@Name <keyword>` still works as in normal group chats)
+- If `chatgptTriggerKeyword` is **empty string**, **every messages** will trigger auto-reply, which makes the room a dedicated Q&A room for your team
+
+**Please note:**
+
+- The group chat is matched by its **exact name**, so if the group chat is renamed, please update the configuration accordingly
+- All other private chats and group chats are **not affected** and work as before
 
 ## 3. How to Contribute to this Project?
 

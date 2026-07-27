@@ -17,7 +17,19 @@ else {
     openaiApiKey: process.env.OPENAI_API_KEY,
     openaiOrganizationID: process.env.OPENAI_ORGANIZATION_KEY,
     chatgptTriggerKeyword: process.env.CHATGPT_TRIGGER_KEYWORD,
+    teamWorkplaceRooms: process.env.TEAM_WORKPLACE_ROOMS,
   };
+}
+
+// parse team workplace rooms from an array or a comma-separated string
+function parseTeamWorkplaceRooms(rooms: any): string[] {
+  if (Array.isArray(rooms)) {
+    return rooms.map((room) => String(room).trim()).filter((room) => room);
+  }
+  if (typeof rooms === "string") {
+    return rooms.split(",").map((room) => room.trim()).filter((room) => room);
+  }
+  return [];
 }
 
 // warning if no OpenAI API key found
@@ -31,4 +43,5 @@ export const Config: IConfig = {
   openaiApiKey: configFile.openaiApiKey,
   openaiOrganizationID: configFile.openaiOrganizationID || "",
   chatgptTriggerKeyword: configFile.chatgptTriggerKeyword || "",
+  teamWorkplaceRooms: parseTeamWorkplaceRooms(configFile.teamWorkplaceRooms),
 };

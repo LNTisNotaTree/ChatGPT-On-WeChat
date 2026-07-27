@@ -42,6 +42,7 @@ enum MessageType {
 export class ChatGPTBot {
   botName: string = "";
   chatgptTriggerKeyword = Config.chatgptTriggerKeyword;
+  teamWorkplaceRooms = Config.teamWorkplaceRooms;
   OpenAIConfig: any; // OpenAI API key
   OpenAI: any; // OpenAI API instance
 
@@ -59,6 +60,12 @@ export class ChatGPTBot {
   // to prevent cross-platfrom mention issue
   get chatGroupTriggerKeyword(): string {
     return `@${this.botName} ${this.chatgptTriggerKeyword || ""}`;
+  }
+
+  // check whether a group chat is configured as a team workplace room
+  // in team workplace rooms, the trigger keyword works without "@ the bot"
+  isTeamWorkplaceRoom(roomTopic: string): boolean {
+    return this.teamWorkplaceRooms.includes(roomTopic);
   }
 
   // configure API with model API keys and run an initial test
@@ -79,6 +86,12 @@ export class ChatGPTBot {
       console.log(
         `🎯 Trigger keyword in group chat is: ${this.chatGroupTriggerKeyword}`
       );
+      // Hint user the configured team workplace rooms
+      if (this.teamWorkplaceRooms.length > 0) {
+        console.log(
+          `👥 Team workplace rooms are: ${this.teamWorkplaceRooms.join(", ")}`
+        );
+      }
       // Run an initial test to confirm API works fine
       await this.onChatGPT("Say Hello World");
       console.log(`✅ Chatbot starts success, ready to handle message!`);
@@ -94,15 +107,23 @@ export class ChatGPTBot {
     if (item.length > 1) {
       text = item[item.length - 1];
     }
+    // remove the trigger prefix:
+    //    1. in private chat: the trigger keyword
+    //    2. in group chat with mention: "@Name <keyword>"
+    //    3. in team workplace room without mention: the trigger keyword
     return text.slice(
-      isPrivateChat
-        ? this.chatgptTriggerKeyword.length
-        : this.chatGroupTriggerKeyword.length
+      !isPrivateChat && text.startsWith(`@${this.botName}`)
+        ? this.chatGroupTriggerKeyword.length
+        : this.chatgptTriggerKeyword.length
     );
   }
 
   // check whether ChatGPT bot can be triggered
-  triggerGPTMessage(text: string, isPrivateChat: boolean = false): boolean {
+  triggerGPTMessage(
+    text: string,
+    isPrivateChat: boolean = false,
+    isTeamWorkplaceRoom: boolean = false
+  ): boolean {
     const chatgptTriggerKeyword = this.chatgptTriggerKeyword;
     let triggered = false;
     if (isPrivateChat) {
@@ -121,6 +142,13 @@ export class ChatGPTBot {
         this.chatgptTriggerKeyword
       );
       triggered = startsWithMention && followByTriggerKeyword;
+      // in team workplace rooms, the trigger keyword alone (without mention)
+      // also triggers the bot, just like in private chat
+      if (!triggered && isTeamWorkplaceRoom) {
+        triggered = chatgptTriggerKeyword
+          ? text.startsWith(chatgptTriggerKeyword)
+          : true;
+      }
     }
     if (triggered) {
       console.log(`🎯 Chatbot triggered: ${text}`);
@@ -213,12 +241,16 @@ export class ChatGPTBot {
     const room = message.room();
     const messageType = message.type();
     const isPrivateChat = !room;
+    // check whether the group chat is a configured team workplace room
+    const isTeamWorkplaceRoom = room
+      ? this.isTeamWorkplaceRoom(await room.topic())
+      : false;
     // do nothing if the message:
     //    1. is irrelevant (e.g. voice, video, location...), or
     //    2. doesn't trigger bot (e.g. wrong trigger-word)
     if (
       this.isNonsense(talker, messageType, rawText) ||
-      !this.triggerGPTMessage(rawText, isPrivateChat)
+      !this.triggerGPTMessage(rawText, isPrivateChat, isTeamWorkplaceRoom)
     ) {
       return;
     }
