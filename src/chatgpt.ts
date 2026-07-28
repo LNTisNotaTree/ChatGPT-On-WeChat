@@ -2,6 +2,7 @@ import { Config } from "./config.js";
 import { Message } from "wechaty";
 import { ContactInterface, RoomInterface } from "wechaty/impls";
 import { Configuration, OpenAIApi } from "openai";
+import { TeamTurn, TeamWorkspaceStore } from "./workspace.js";
 
 // ChatGPT error response configuration
 const chatgptErrorMessage = "🤖️：AI机器人摆烂了，请稍后再试～";
@@ -18,6 +19,23 @@ const ChatGPTModelConfig = {
 
 // message size for a single reply by the bot
 const SINGLE_MESSAGE_MAX_SIZE = 500;
+
+// estimated-token budget for the shared team context injected into the prompt
+// the model context window is 4097 tokens and max_tokens (2000) is reserved for
+// the answer, so prompt + context must stay well below ~2000 tokens — the
+// remainder is headroom for the prompt preamble and the current question
+const TEAM_CONTEXT_MAX_TOKENS = 1000;
+
+// rough (deliberately conservative) token estimate for budgeting the context:
+// CJK and other non-ASCII characters can cost multiple tokens each on this
+// model family, ASCII text averages a few characters per token
+function estimateTokens(text: string): number {
+  let tokens = 0;
+  for (const char of text) {
+    tokens += (char.codePointAt(0) ?? 0) > 0x7f ? 2 : 1 / 3;
+  }
+  return Math.ceil(tokens);
+}
 
 enum MessageType {
   Unknown = 0,
@@ -44,10 +62,42 @@ export class ChatGPTBot {
   chatgptTriggerKeyword = Config.chatgptTriggerKeyword;
   OpenAIConfig: any; // OpenAI API key
   OpenAI: any; // OpenAI API instance
+  // shared team workspaces: persistent conversation context per group chat
+  teamWorkspaces = new TeamWorkspaceStore(
+    Config.teamContextPath,
+    Config.teamContextMaxTurns
+  );
 
   // Chatgpt fine-tune for being a chatbot (guided by OpenAI official document)
   applyContext(text: string): string {
     return `You are an artificial intelligence bot from a company called "OpenAI". Your primary tasks are chatting with users and answering their questions.\nIf the user says: ${text}.\nYou will say: `;
+  }
+
+  // Chatgpt fine-tune for being a team assistant in a shared group-chat workspace
+  // injects the most recent team conversation (within a size budget) as shared context
+  applyTeamContext(turns: TeamTurn[], speaker: string, text: string): string {
+    // walk backwards from the newest turn until the context budget is used up
+    const contextLines: Array<string> = [];
+    let contextTokens = 0;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const turn = turns[i];
+      const line = `${turn.speaker || "A team member"} said: ${
+        turn.question
+      }\nYou said: ${turn.answer}`;
+      const lineTokens = estimateTokens(line);
+      if (contextTokens + lineTokens > TEAM_CONTEXT_MAX_TOKENS) {
+        break;
+      }
+      contextLines.unshift(line);
+      contextTokens += lineTokens;
+    }
+    const teamContext =
+      contextLines.length > 0
+        ? `Here is the team's recent conversation with you:\n${contextLines.join(
+            "\n"
+          )}\n`
+        : "";
+    return `You are an artificial intelligence bot from a company called "OpenAI". You are the shared assistant of a team collaborating in a group chat. Your primary tasks are chatting with the team and answering their questions, remembering what the team has discussed with you before.\n${teamContext}Now ${speaker} says: ${text}.\nYou will say: `;
   }
 
   setBotName(botName: string) {
@@ -79,8 +129,12 @@ export class ChatGPTBot {
       console.log(
         `🎯 Trigger keyword in group chat is: ${this.chatGroupTriggerKeyword}`
       );
+      // Hint user the persisted team workspaces restored from disk
+      console.log(
+        `💾 Restored ${this.teamWorkspaces.size} team workspace(s) from: ${Config.teamContextPath}`
+      );
       // Run an initial test to confirm API works fine
-      await this.onChatGPT("Say Hello World");
+      await this.onChatGPT(this.applyContext("Say Hello World"));
       console.log(`✅ Chatbot starts success, ready to handle message!`);
     } catch (e) {
       console.error(`❌ ${e}`);
@@ -148,9 +202,8 @@ export class ChatGPTBot {
     );
   }
 
-  // send question to ChatGPT with OpenAI API and get answer
-  async onChatGPT(text: string): Promise<string> {
-    const inputMessage = this.applyContext(text);
+  // send contextualized prompt to ChatGPT with OpenAI API and get answer
+  async onChatGPT(inputMessage: string): Promise<string> {
     try {
       // config OpenAI API request body
       const response = await this.OpenAI.createCompletion({
@@ -190,17 +243,38 @@ export class ChatGPTBot {
   }
 
   // reply to private message
+  // private chats stay stateless and never touch any team's shared context
   async onPrivateMessage(talker: ContactInterface, text: string) {
     // get reply from ChatGPT
-    const chatgptReplyMessage = await this.onChatGPT(text);
+    const chatgptReplyMessage = await this.onChatGPT(this.applyContext(text));
     // send the ChatGPT reply to chat
     await this.reply(talker, chatgptReplyMessage);
   }
 
-  // reply to group message
-  async onGroupMessage(room: RoomInterface, text: string) {
-    // get reply from ChatGPT
-    const chatgptReplyMessage = await this.onChatGPT(text);
+  // reply to group message inside the team workspace of the group chat
+  async onGroupMessage(room: RoomInterface, text: string, speaker: string) {
+    // each group chat is a team workspace, anchored on its topic
+    // (room topic is stable across bot re-logins, unlike the room id);
+    // the store disambiguates distinct groups that share the same topic
+    const workspaceKey = this.teamWorkspaces.resolveWorkspaceKey(
+      room.id,
+      await room.topic()
+    );
+    // get the shared team context recorded so far
+    const teamTurns = this.teamWorkspaces.getTurns(workspaceKey);
+    // get reply from ChatGPT with the shared team context applied
+    const chatgptReplyMessage = await this.onChatGPT(
+      this.applyTeamContext(teamTurns, speaker, text)
+    );
+    // remember this exchange in the team workspace (skip failed replies)
+    if (chatgptReplyMessage && chatgptReplyMessage !== chatgptErrorMessage) {
+      this.teamWorkspaces.recordExchange(
+        workspaceKey,
+        speaker,
+        text,
+        chatgptReplyMessage
+      );
+    }
     // the whole reply consist of: original text and bot reply
     const wholeReplyMessage = `${text}\n----------\n${chatgptReplyMessage}`;
     await this.reply(room, wholeReplyMessage);
@@ -228,7 +302,7 @@ export class ChatGPTBot {
     if (isPrivateChat) {
       return await this.onPrivateMessage(talker, text);
     } else {
-      return await this.onGroupMessage(room, text);
+      return await this.onGroupMessage(room, text, talker.name());
     }
   }
 

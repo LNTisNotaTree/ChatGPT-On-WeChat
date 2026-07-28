@@ -17,6 +17,8 @@ else {
     openaiApiKey: process.env.OPENAI_API_KEY,
     openaiOrganizationID: process.env.OPENAI_ORGANIZATION_KEY,
     chatgptTriggerKeyword: process.env.CHATGPT_TRIGGER_KEYWORD,
+    teamContextPath: process.env.TEAM_CONTEXT_PATH,
+    teamContextMaxTurns: process.env.TEAM_CONTEXT_MAX_TURNS,
   };
 }
 
@@ -31,4 +33,8 @@ export const Config: IConfig = {
   openaiApiKey: configFile.openaiApiKey,
   openaiOrganizationID: configFile.openaiOrganizationID || "",
   chatgptTriggerKeyword: configFile.chatgptTriggerKeyword || "",
+  // where the shared team workspace context is persisted on disk
+  teamContextPath: configFile.teamContextPath || "./data/team-workspaces.json",
+  // how many recent question-answer turns each team workspace keeps
+  teamContextMaxTurns: Number(configFile.teamContextMaxTurns) || 20,
 };
