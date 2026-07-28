@@ -27,6 +27,7 @@ This project is implemented based on [this amazing project](https://github.com/f
   - [2.2 Config `OpenAI` Models](#22-config-openai-models)
   - [2.3 Config Model Features](#23-config-model-features)
   - [2.4 Add Customized Task Handler](#24-add-customized-task-handler)
+  - [2.5 Team Workspace (Shared Group-Chat Memory)](#25-team-workspace-shared-group-chat-memory)
 - [3. How to Contribute to this Project?](#3-how-to-contribute-to-this-project)
 
 ## 1. How to Deploy this Bot?
@@ -219,6 +220,39 @@ if (message.text().startsWith("Hello")) {
   return;
 }
 ```
+
+---
+
+### 2.5 Team Workspace (Shared Group-Chat Memory)
+
+Every **group chat** the bot joins is treated as a **team workspace**: the bot keeps a shared, persistent memory of the team's conversation with it, so everyone in the group collaborates with one context.
+
+- **Who is in the workspace**: everyone in the group chat — no extra sign-up or member management
+- **How to talk to the bot**: same as before, just "@ the bot" in the group (plus your trigger keyword, if configured)
+- **What the bot remembers**: the recent question-answer exchanges in that group, including who asked what — it feeds them back to the model as shared context on every reply
+- **Private chats**: stay stateless and never read from or write into any team's shared context
+
+The shared context is stored durably on disk (default: `./data/team-workspaces.json`) and is written atomically after every exchange, so team memory survives bot restarts and redeployments. Workspaces are anchored on the group chat's name (topic), which stays stable across bot re-logins.
+
+You can configure it in `config.yaml`:
+
+```yaml
+teamContextPath: "./data/team-workspaces.json" # where team memory is stored
+teamContextMaxTurns: 20 # recent exchanges kept per team
+```
+
+or with environment variables:
+
+```bash
+export TEAM_CONTEXT_PATH="./data/team-workspaces.json"
+export TEAM_CONTEXT_MAX_TURNS="20"
+```
+
+**Please note:**
+
+- When deploying with Docker or on cloud platforms, mount or point `teamContextPath` at a **persistent volume** — otherwise the team memory is wiped together with the container filesystem on redeployment.
+- Only a bounded window of recent exchanges is injected into the model prompt, so long-running teams won't overflow the model's context window.
+- If a group chat is renamed, it starts with a fresh workspace under the new name (the old one remains on disk under the previous name).
 
 ## 3. How to Contribute to this Project?
 

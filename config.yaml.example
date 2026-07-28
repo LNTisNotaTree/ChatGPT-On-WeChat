@@ -1,3 +1,5 @@
 openaiApiKey: "sk-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 openaiOrganizationID: "org-XXXXXXXXXXXXXXX"
 chatgptTriggerKeyword: "Hi bot:"
+teamContextPath: "./data/team-workspaces.json"
+teamContextMaxTurns: 20
