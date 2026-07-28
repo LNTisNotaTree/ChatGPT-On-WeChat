@@ -232,7 +232,7 @@ Every **group chat** the bot joins is treated as a **team workspace**: the bot k
 - **What the bot remembers**: the recent question-answer exchanges in that group, including who asked what — it feeds them back to the model as shared context on every reply
 - **Private chats**: stay stateless and never read from or write into any team's shared context
 
-The shared context is stored durably on disk (default: `./data/team-workspaces.json`) and is written atomically after every exchange, so team memory survives bot restarts and redeployments. Workspaces are anchored on the group chat's name (topic), which stays stable across bot re-logins.
+The shared context is stored durably on disk (default: `./data/team-workspaces.json`) and is written atomically after every exchange, so team memory survives bot restarts and redeployments. Workspaces are anchored on the group chat's name (topic), which stays stable across bot re-logins — and distinct groups that happen to share the same name are detected and kept in **separate** workspaces, so one team's context never leaks into another team's answers.
 
 You can configure it in `config.yaml`:
 
@@ -251,8 +251,9 @@ export TEAM_CONTEXT_MAX_TURNS="20"
 **Please note:**
 
 - When deploying with Docker or on cloud platforms, mount or point `teamContextPath` at a **persistent volume** — otherwise the team memory is wiped together with the container filesystem on redeployment.
-- Only a bounded window of recent exchanges is injected into the model prompt, so long-running teams won't overflow the model's context window.
-- If a group chat is renamed, it starts with a fresh workspace under the new name (the old one remains on disk under the previous name).
+- Only a bounded window of recent exchanges is injected into the model prompt (budgeted in estimated tokens, counting CJK text at its heavier token cost), so long-running teams won't overflow the model's context window.
+- **Same-named groups**: while the bot is running, groups with identical names are always kept apart (the second group gets its own workspace). After a restart, groups re-attach to stored memory by name — so if several groups share one name, the stored memory under that name goes to whichever of them talks first. Give your team groups unique names for fully deterministic re-attachment across restarts.
+- **Renaming a group**: while the bot is running, the team's memory follows the group to its new name. If a group is renamed while the bot is offline, it starts with a fresh workspace under the new name (the old memory remains on disk under the previous name).
 
 ## 3. How to Contribute to this Project?
 

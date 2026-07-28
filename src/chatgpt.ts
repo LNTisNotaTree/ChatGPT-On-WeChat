@@ -20,9 +20,22 @@ const ChatGPTModelConfig = {
 // message size for a single reply by the bot
 const SINGLE_MESSAGE_MAX_SIZE = 500;
 
-// character budget for the shared team context injected into the prompt
-// keeps the whole prompt safely inside the model context window
-const TEAM_CONTEXT_MAX_PROMPT_SIZE = 1600;
+// estimated-token budget for the shared team context injected into the prompt
+// the model context window is 4097 tokens and max_tokens (2000) is reserved for
+// the answer, so prompt + context must stay well below ~2000 tokens — the
+// remainder is headroom for the prompt preamble and the current question
+const TEAM_CONTEXT_MAX_TOKENS = 1000;
+
+// rough (deliberately conservative) token estimate for budgeting the context:
+// CJK and other non-ASCII characters can cost multiple tokens each on this
+// model family, ASCII text averages a few characters per token
+function estimateTokens(text: string): number {
+  let tokens = 0;
+  for (const char of text) {
+    tokens += (char.codePointAt(0) ?? 0) > 0x7f ? 2 : 1 / 3;
+  }
+  return Math.ceil(tokens);
+}
 
 enum MessageType {
   Unknown = 0,
@@ -65,17 +78,18 @@ export class ChatGPTBot {
   applyTeamContext(turns: TeamTurn[], speaker: string, text: string): string {
     // walk backwards from the newest turn until the context budget is used up
     const contextLines: Array<string> = [];
-    let contextSize = 0;
+    let contextTokens = 0;
     for (let i = turns.length - 1; i >= 0; i--) {
       const turn = turns[i];
       const line = `${turn.speaker || "A team member"} said: ${
         turn.question
       }\nYou said: ${turn.answer}`;
-      if (contextSize + line.length > TEAM_CONTEXT_MAX_PROMPT_SIZE) {
+      const lineTokens = estimateTokens(line);
+      if (contextTokens + lineTokens > TEAM_CONTEXT_MAX_TOKENS) {
         break;
       }
       contextLines.unshift(line);
-      contextSize += line.length;
+      contextTokens += lineTokens;
     }
     const teamContext =
       contextLines.length > 0
@@ -240,8 +254,12 @@ export class ChatGPTBot {
   // reply to group message inside the team workspace of the group chat
   async onGroupMessage(room: RoomInterface, text: string, speaker: string) {
     // each group chat is a team workspace, anchored on its topic
-    // (room topic is stable across bot re-logins, unlike the room id)
-    const workspaceKey = (await room.topic()) || room.id;
+    // (room topic is stable across bot re-logins, unlike the room id);
+    // the store disambiguates distinct groups that share the same topic
+    const workspaceKey = this.teamWorkspaces.resolveWorkspaceKey(
+      room.id,
+      await room.topic()
+    );
     // get the shared team context recorded so far
     const teamTurns = this.teamWorkspaces.getTurns(workspaceKey);
     // get reply from ChatGPT with the shared team context applied
