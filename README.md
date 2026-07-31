@@ -210,7 +210,7 @@ For more details, please refer to [OpenAI API Doc](https://beta.openai.com/docs/
 
 You can add your own task handlers to expand the ability of this chatbot!
 
-In `src/chatgpt.ts` `ChatGPTBot.onCustimzedTask()`, write your own task handler:
+In `src/chatgpt.ts` `ChatGPTBot.onCustomizedTask()`, write your own task handler:
 
 ```typescript
 // e.g. if a message starts with "Hello", the bot sends "World!"
