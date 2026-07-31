@@ -56,7 +56,7 @@ export class ChatGPTBot {
 
   // get trigger keyword in group chat: (@Name <keyword>)
   // in group chat, replace the special character after "@username" to space
-  // to prevent cross-platfrom mention issue
+  // to prevent cross-platform mention issue
   get chatGroupTriggerKeyword(): string {
     return `@${this.botName} ${this.chatgptTriggerKeyword || ""}`;
   }
@@ -87,7 +87,7 @@ export class ChatGPTBot {
     }
   }
 
-  // get clean message by removing reply separater and group mention characters
+  // get clean message by removing reply separator and group mention characters
   cleanMessage(rawText: string, isPrivateChat: boolean = false): string {
     let text = rawText;
     const item = rawText.split("- - - - - - - - - - - - - - -");
@@ -158,7 +158,11 @@ export class ChatGPTBot {
         prompt: inputMessage,
       });
       // use OpenAI API to get ChatGPT reply message
-      const chatgptReplyMessage = response?.data?.choices[0]?.text?.trim();
+      const chatgptReplyMessage = response?.data?.choices?.[0]?.text?.trim();
+      if (!chatgptReplyMessage) {
+        console.error(`❌ OpenAI API returned an empty response`);
+        return chatgptErrorMessage;
+      }
       console.log("🤖️ Chatbot says: ", chatgptReplyMessage);
       return chatgptReplyMessage;
     } catch (e: any) {
@@ -175,10 +179,10 @@ export class ChatGPTBot {
   // reply with the segmented messages from a single-long message
   async reply(
     talker: RoomInterface | ContactInterface,
-    mesasge: string
+    replyMessage: string
   ): Promise<void> {
     const messages: Array<string> = [];
-    let message = mesasge;
+    let message = replyMessage;
     while (message.length > SINGLE_MESSAGE_MAX_SIZE) {
       messages.push(message.slice(0, SINGLE_MESSAGE_MAX_SIZE));
       message = message.slice(SINGLE_MESSAGE_MAX_SIZE);
@@ -233,7 +237,7 @@ export class ChatGPTBot {
   }
 
   // handle message for customized task handlers
-  async onCustimzedTask(message: Message) {
+  async onCustomizedTask(message: Message) {
     // e.g. if a message starts with "麦扣", the bot sends "🤖️：call我做咩啊大佬!"
     const myKeyword = "麦扣";
     if (message.text().includes(myKeyword)) {
