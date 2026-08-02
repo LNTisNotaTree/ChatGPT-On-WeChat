@@ -27,6 +27,7 @@ This project is implemented based on [this amazing project](https://github.com/f
   - [2.2 Config `OpenAI` Models](#22-config-openai-models)
   - [2.3 Config Model Features](#23-config-model-features)
   - [2.4 Add Customized Task Handler](#24-add-customized-task-handler)
+  - [2.5 WeChat Pay Demo (Paid Message Quota)](#25-wechat-pay-demo-paid-message-quota)
 - [3. How to Contribute to this Project?](#3-how-to-contribute-to-this-project)
 
 ## 1. How to Deploy this Bot?
@@ -219,6 +220,41 @@ if (message.text().startsWith("Hello")) {
   return;
 }
 ```
+
+---
+
+### 2.5 WeChat Pay Demo (Paid Message Quota)
+
+Every user gets `freeQuota` free replies. Once used up, the bot asks for payment:
+
+- `/quota` — show the remaining message quota
+- `/pay` — create a WeChat Pay **Native** (scan-to-pay) order and reply with its QR code
+
+Configure it in `config.yaml` (or the matching `WECHAT_PAY_*` env variables):
+
+```yaml
+wechatPayAppID: "wxXXXXXXXXXXXXXXXX"
+wechatPayMerchantID: ""     # empty => demo mode
+wechatPayApiV3Key: ""       # empty => demo mode
+wechatPayNotifyUrl: "http://localhost:3000/wechatpay/notify"
+wechatPayNotifyPort: 3000
+wechatPayAmountInCents: 100 # ¥1.00 per order
+wechatPayQuotaPerOrder: 50  # messages unlocked per paid order
+freeQuota: 10
+```
+
+Without merchant credentials the bot runs in **demo mode**: orders are kept in memory
+and the QR code is not chargeable. A local server stands in for the WeChat Pay notify
+callback, so you can settle an order and top up the quota with:
+
+```bash
+curl http://localhost:3000/wechatpay/demo-pay/<out_trade_no>
+# or, in the shape of a real callback:
+curl -X POST http://localhost:3000/wechatpay/notify -d '{"out_trade_no":"<out_trade_no>"}'
+```
+
+To go live, replace `WeChatPayClient.createNativeOrder()` in `src/wechatpay.ts` with a
+real `POST /v3/pay/transactions/native` request and verify the notify signature.
 
 ## 3. How to Contribute to this Project?
 
