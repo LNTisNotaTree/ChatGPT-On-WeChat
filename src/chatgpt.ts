@@ -2,6 +2,7 @@ import { Config } from "./config.js";
 import { Message } from "wechaty";
 import { ContactInterface, RoomInterface } from "wechaty/impls";
 import { Configuration, OpenAIApi } from "openai";
+import { PaymentBot } from "./payment.js";
 
 // ChatGPT error response configuration
 const chatgptErrorMessage = "🤖️：AI机器人摆烂了，请稍后再试～";
@@ -44,6 +45,7 @@ export class ChatGPTBot {
   chatgptTriggerKeyword = Config.chatgptTriggerKeyword;
   OpenAIConfig: any; // OpenAI API key
   OpenAI: any; // OpenAI API instance
+  paymentBot = new PaymentBot();
 
   // Chatgpt fine-tune for being a chatbot (guided by OpenAI official document)
   applyContext(text: string): string {
@@ -79,6 +81,8 @@ export class ChatGPTBot {
       console.log(
         `🎯 Trigger keyword in group chat is: ${this.chatGroupTriggerKeyword}`
       );
+      // start the WeChat Pay notify server for quota top-up
+      this.paymentBot.startNotifyServer();
       // Run an initial test to confirm API works fine
       await this.onChatGPT("Say Hello World");
       console.log(`✅ Chatbot starts success, ready to handle message!`);
@@ -213,6 +217,13 @@ export class ChatGPTBot {
     const room = message.room();
     const messageType = message.type();
     const isPrivateChat = !room;
+    // handle payment and quota commands before the ChatGPT flow
+    if (
+      !this.isNonsense(talker, messageType, rawText) &&
+      this.paymentBot.isPaymentCommand(rawText)
+    ) {
+      return await this.paymentBot.onPaymentCommand(talker, room, rawText);
+    }
     // do nothing if the message:
     //    1. is irrelevant (e.g. voice, video, location...), or
     //    2. doesn't trigger bot (e.g. wrong trigger-word)
@@ -221,6 +232,13 @@ export class ChatGPTBot {
       !this.triggerGPTMessage(rawText, isPrivateChat)
     ) {
       return;
+    }
+    // block the reply when the user runs out of paid quota
+    if (!this.paymentBot.quotaStore.consume(talker.id)) {
+      return await this.reply(
+        room || talker,
+        "🤖️：对话额度已用完，发送 /pay 扫码支付即可继续使用"
+      );
     }
     // clean the message for ChatGPT input
     const text = this.cleanMessage(rawText, isPrivateChat);

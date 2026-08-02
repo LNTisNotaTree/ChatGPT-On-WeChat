@@ -1,3 +1,11 @@
 openaiApiKey: "sk-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 openaiOrganizationID: "org-XXXXXXXXXXXXXXX"
 chatgptTriggerKeyword: "Hi bot:"
+wechatPayAppID: "wxXXXXXXXXXXXXXXXX"
+wechatPayMerchantID: ""
+wechatPayApiV3Key: ""
+wechatPayNotifyUrl: "http://localhost:3000/wechatpay/notify"
+wechatPayNotifyPort: 3000
+wechatPayAmountInCents: 100
+wechatPayQuotaPerOrder: 50
+freeQuota: 10
